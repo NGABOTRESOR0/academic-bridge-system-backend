@@ -1,21 +1,20 @@
 package com.clinic.academicbridgedemo.services;
 
-import com.clinic.academicbridgedemo.Domain.Mentor;
 import com.clinic.academicbridgedemo.Domain.MentorshipSession;
 import com.clinic.academicbridgedemo.Domain.SessionStatus;
 import com.clinic.academicbridgedemo.Repo.FeedbackRepository;
 import com.clinic.academicbridgedemo.Repo.MentorRepository;
 import com.clinic.academicbridgedemo.Repo.MentorshipSessionRepository;
-import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cglib.core.Local;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.*;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class MentorshipSessionService {
@@ -26,79 +25,109 @@ public class MentorshipSessionService {
     @Autowired
     private MentorRepository mentorRepository;
 
-    public String saveMentorshipSession(MentorshipSession mentorshipSession){
-        if (mentorshipSession.getSessionDate().isBefore(LocalDate.now())){
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Mentorship session date cannot be in the past");
-        }if (mentorshipSessionRepository.existsByMentorIdAndSessionDateAndStatusNot(mentorshipSession.getMentor().getId(),mentorshipSession.getSessionDate(),SessionStatus.DECLINED)){
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"Mentor already has a session on that date");
+    // D1: safe saving
+    public String saveMentorshipSession(MentorshipSession mentorshipSession) {
+        if (mentorshipSession.getSessionDate().isBefore(LocalDate.now())) {
+            return "Mentorship session date cannot be in the past";
+        }
+        if (mentorshipSessionRepository.existsByMentorIdAndSessionDateAndStatusNot(
+                mentorshipSession.getMentor().getId(), mentorshipSession.getSessionDate(), SessionStatus.DECLINED)) {
+            return "Mentor already has a session on that date";
         }
         mentorshipSession.setStatus(SessionStatus.REQUESTED);
         mentorshipSessionRepository.save(mentorshipSession);
         return "Mentorship session saved successfully";
     }
-    public List<MentorshipSession> getMentorshipSessions(){
+
+    public List<MentorshipSession> getMentorshipSessions() {
         return mentorshipSessionRepository.findAll();
     }
 
-
-    public List<MentorshipSession> getMentorshipSessionsByStatus(SessionStatus status){
-        return mentorshipSessionRepository.findByStatusOrderBySessionDateAsc(status);
-    }
-    public List<MentorshipSession> getMentorshipSessionsBetween (LocalDate start , LocalDate end){
-        return mentorshipSessionRepository.findBySessionDateBetweenOrderBySessionDateAsc(start, end);
-    }
-    public Optional<MentorshipSession> getmentorshipSessionById(UUID id){
-        MentorshipSession mentorshipSession = mentorshipSessionRepository.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"The mentorship session with that id does not exist"));
+    public Optional<MentorshipSession> getMentorshipSessionById(UUID id) {
         return mentorshipSessionRepository.findById(id);
     }
-    public Map<String, Long> mentorshipSessionsByStatus(){
-        Map<String , Long> result = new LinkedHashMap<>();
-        for (SessionStatus s: SessionStatus.values()){
-            result.put(s.name(), mentorshipSessionRepository.countByStatus(s));
-        }
-        return result;
+
+    // B2
+    public List<MentorshipSession> getMentorshipSessionsByStatus(SessionStatus status) {
+        return mentorshipSessionRepository.findByStatusOrderBySessionDateAsc(status);
     }
-    public String cancelSessions(UUID mentorId, LocalDate sessionDate){
-        Mentor mentor = mentorRepository.findById(mentorId).orElseThrow(()-> new ResponseStatusException(HttpStatus.NOT_FOUND,"The mentor with that ID is not found"));
-        int cancelled = mentorshipSessionRepository.declineByMentorAndDateExceptHeld(mentorId,sessionDate);
+
+    // B3
+    public List<MentorshipSession> getMentorshipSessionsBetween(LocalDate start, LocalDate end) {
+        return mentorshipSessionRepository.findBySessionDateBetweenOrderBySessionDateAsc(start, end);
+    }
+
+    // PUT update: the status is NOT changed here, only through updateStatus (D2)
+    public String updateMentorshipSession(UUID id, MentorshipSession update) {
+        Optional<MentorshipSession> found = mentorshipSessionRepository.findById(id);
+        if (found.isEmpty()) {
+            return "The mentorship session with that id does not exist";
+        }
+        MentorshipSession mentorshipSession = found.get();
+        mentorshipSession.setSessionDate(update.getSessionDate());
+        mentorshipSession.setTopic(update.getTopic());
+        mentorshipSession.setStudent(update.getStudent());
+        mentorshipSession.setMentor(update.getMentor());
+        mentorshipSessionRepository.save(mentorshipSession);
+        return "Mentorship session updated successfully";
+    }
+
+    // E3: protect sessions that have feedback entries
+    public String deleteMentorshipSession(UUID id) {
+        Optional<MentorshipSession> found = mentorshipSessionRepository.findById(id);
+        if (found.isEmpty()) {
+            return "The mentorship session with that id does not exist";
+        }
+        if (feedbackRepository.existsByMentorshipSession(found.get())) {
+            return "That mentorship session has feedback entries, delete them first";
+        }
+        mentorshipSessionRepository.deleteById(id);
+        return "Mentorship session deleted successfully";
+    }
+
+    // D2: allowed moves only
+    public boolean isAllowed(SessionStatus oldStatus, SessionStatus newStatus) {
+        if (oldStatus == SessionStatus.REQUESTED) {
+            return newStatus == SessionStatus.ACCEPTED || newStatus == SessionStatus.DECLINED;
+        }
+        if (oldStatus == SessionStatus.ACCEPTED) {
+            return newStatus == SessionStatus.HELD || newStatus == SessionStatus.DECLINED;
+        }
+        return false; // HELD and DECLINED are final
+    }
+
+    public String updateStatus(UUID id, SessionStatus newStatus) {
+        Optional<MentorshipSession> found = mentorshipSessionRepository.findById(id);
+        if (found.isEmpty()) {
+            return "The mentorship session with that id does not exist";
+        }
+        MentorshipSession mentorshipSession = found.get();
+        SessionStatus current = mentorshipSession.getStatus();
+        if (!isAllowed(current, newStatus)) {
+            return "Cannot change status from " + current + " to " + newStatus;
+        }
+        mentorshipSession.setStatus(newStatus);
+        mentorshipSessionRepository.save(mentorshipSession);
+        return "Mentorship session status updated successfully";
+    }
+
+    // F1
+    public List<Object[]> getStatsByStatus() {
+        return mentorshipSessionRepository.countSessionsByStatus();
+    }
+
+    // F2
+    @Transactional
+    public String cancelSessions(UUID mentorId, LocalDate date) {
+        if (!mentorRepository.existsById(mentorId)) {
+            return "The mentor with that id does not exist";
+        }
+        int cancelled = mentorshipSessionRepository.declineByMentorAndDateExceptHeld(mentorId, date);
         return cancelled + " mentorship sessions cancelled";
     }
 
-    public String deleteMentorshipSession(UUID id){
-        MentorshipSession mentorshipSession = mentorshipSessionRepository.findById(id).orElseThrow(()-> new ResponseStatusException(HttpStatus.NOT_FOUND,"The mentorship session with that ID doesn't exist"));
-        if (feedbackRepository.existsByMentorshipSession(mentorshipSession)){
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"That mentorship session has feedback entries, delete them first");
-        }
-        mentorshipSessionRepository.deleteById(id);
-        return "The mentorship is successfully deleted";
-    }
-
-    public String updateMentorshipSession(UUID id, MentorshipSession update){
-        MentorshipSession mentorshipSession = mentorshipSessionRepository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,"The mentorship session with that ID doesn't exist"));
-        MentorshipSession men = new MentorshipSession();
-        men.setSessionDate(update.getSessionDate());
-        men.setTopic(update.getTopic());
-        men.setStudent(update.getStudent());
-        men.setMentor(update.getMentor());
-        mentorshipSessionRepository.save(men);
-        return "MentorShip session updated successfully";
-    }
-    public Boolean isAllowed(SessionStatus oldStatus, SessionStatus newStatus){
-        return switch (oldStatus){
-            case REQUESTED -> newStatus == SessionStatus.ACCEPTED || newStatus == SessionStatus.DECLINED;
-            case ACCEPTED -> newStatus == SessionStatus.HELD || newStatus == SessionStatus.DECLINED;
-            default -> false;
-        };
-    }
-
-    public String updateStatus(UUID id, SessionStatus status){
-        MentorshipSession mentorshipSession = mentorshipSessionRepository.findById(id).orElseThrow(()-> new ResponseStatusException(HttpStatus.NOT_FOUND,"The mentorship session with that given ID doesn't exist"));
-        SessionStatus current = mentorshipSession.getStatus();
-
-        if (!isAllowed(current, status))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Cannot change status from " +current +" to " +status);
-        mentorshipSession.setStatus(status);
-        mentorshipSessionRepository.save(mentorshipSession);
-        return "Mentorship session status updated successfully";
+    // Bonus: paging
+    public Page<MentorshipSession> getMentorshipSessionsPage(Pageable pageable) {
+        return mentorshipSessionRepository.findAll(pageable);
     }
 }

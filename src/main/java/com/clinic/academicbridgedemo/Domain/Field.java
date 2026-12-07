@@ -3,7 +3,6 @@ package com.clinic.academicbridgedemo.Domain;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 
-import javax.annotation.processing.Generated;
 import java.util.List;
 import java.util.UUID;
 

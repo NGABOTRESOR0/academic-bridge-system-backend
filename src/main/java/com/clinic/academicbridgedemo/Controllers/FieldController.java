@@ -4,38 +4,63 @@ import com.clinic.academicbridgedemo.Domain.Field;
 import com.clinic.academicbridgedemo.services.FieldService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-@RequestMapping("/api/fields")
 @RestController
+@RequestMapping("/api/fields")
 public class FieldController {
     @Autowired
     private FieldService fieldService;
-    @GetMapping(value = "/all")
-    public List<Field> getFields(){
+
+    @PostMapping("/save")
+    public ResponseEntity<String> saveField(@RequestBody Field field) {
+        String message = fieldService.saveField(field);
+        return ResponseEntity.status(HttpStatus.CREATED).body(message);
+    }
+
+    @GetMapping("/all")
+    public List<Field> getFields() {
         return fieldService.getFields();
     }
-    @GetMapping(value = "/{id}")
-    public Optional<Field> getFieldById(@PathVariable UUID id){
-        return fieldService.getFieldById(id);
+
+    // C3
+    @GetMapping("/unused")
+    public List<Field> getFreeFields() {
+        return fieldService.getFreeFields();
     }
-    @GetMapping(value = "unused")
-    public List<Field> getFreeFields(){return fieldService.getFreeFields(); }
-    @PostMapping(value = "/save")
-    @ResponseStatus(HttpStatus.CREATED)
-    public String saveField(@RequestBody Field field){
-        return fieldService.saveField(field);
+
+    @GetMapping("/{id}")
+    public ResponseEntity<Object> getFieldById(@PathVariable UUID id) {
+        Optional<Field> field = fieldService.getFieldById(id);
+        if (field.isPresent()) {
+            return ResponseEntity.ok(field.get());
+        } else {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("The field with that id does not exist");
+        }
     }
-    @PutMapping(value = "/update/{id}")
-    public String updateField(@PathVariable UUID id,@RequestBody Field field){
-        return fieldService.updatefield(id, field);
+
+    @PutMapping("/update/{id}")
+    public ResponseEntity<String> updateField(@PathVariable UUID id, @RequestBody Field field) {
+        String message = fieldService.updateField(id, field);
+        if (message.equals("Field updated successfully")) {
+            return ResponseEntity.status(HttpStatus.OK).body(message);
+        } else {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(message);
+        }
     }
-    @DeleteMapping(value = "/delete/{id}")
-    public String deleteField(@PathVariable UUID id){
-        return fieldService.deleteField(id);
+
+    @DeleteMapping("/delete/{id}")
+    public ResponseEntity<String> deleteField(@PathVariable UUID id) {
+        String message = fieldService.deleteField(id);
+        if (message.equals("Field deleted successfully")) {
+            return ResponseEntity.status(HttpStatus.OK).body(message);
+        } else {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(message);
+        }
     }
 }

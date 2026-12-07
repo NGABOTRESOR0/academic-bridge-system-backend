@@ -13,8 +13,9 @@ import java.util.Map;
 public class DashboardController {
     @Autowired
     private DashboardService dashboardService;
+
     @GetMapping("/summary")
-    private Map<String, Long> summary(){
+    public Map<String, Long> summary() {
         return dashboardService.getSummary();
     }
 }

@@ -3,7 +3,6 @@ package com.clinic.academicbridgedemo.Domain;
 import jakarta.persistence.*;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
@@ -16,6 +15,7 @@ public class MentorshipSession {
     @Column(name = "local_Date")
     private LocalDate sessionDate;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "status")
     private SessionStatus status;
 
